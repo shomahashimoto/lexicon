@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#F5F6F6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>Daily Lexicon</title></head>
+<body style="margin:0;background:#F5F6F6;font:16px -apple-system,system-ui,'Noto Sans JP',sans-serif;color:#23262A">
+<div id="boot" style="padding:96px 24px;text-align:center;color:#6E7378">読み込み中…</div>
+<script>
+/* Daily Lexicon シェル：アプリ本体はGoogleドライブから取得し、記録はスプレッドシートに保存する */
+(function () {
+  var CK = 'dl.conn', AK = 'ftc.app', conn = null, c = null;
+  // 接続リンク（#c=…）で開かれたら保存してURLから消す
+  try {
+    var m = location.hash.match(/[#&]c=([A-Za-z0-9_\-]+)/);
+    if (m) { var j = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))))); if (j.u && j.k) localStorage.setItem(CK, JSON.stringify(j)); history.replaceState(null, '', location.pathname); }
+  } catch (e) { }
+  try { conn = JSON.parse(localStorage.getItem(CK)); } catch (e) { }
+  window.addEventListener('hashchange', function () { if (/[#&]c=/.test(location.hash)) location.reload(); });
+  try { c = JSON.parse(localStorage.getItem(AK)); } catch (e) { }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { });
+  var boot = document.getElementById('boot');
+  if (!conn) { boot.innerHTML = '最初の1回だけ、Claudeから送られた接続リンクをこのスマホで開いてください。'; return; }
+
+  // google.script.run と同じ書き方で呼べるようにする（GAS の Webアプリへ fetch）
+  function call(fn, args) {
+    return fetch(conn.u, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, a: args, k: conn.k }), redirect: 'follow' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (o) { if (o.e) throw new Error(o.e); return o.r; });
+  }
+  function runner() {
+    var ok = function () { }, ng = function () { };
+    var base = { withSuccessHandler: function (f) { ok = f; return p; }, withFailureHandler: function (f) { ng = f; return p; } };
+    var p = new Proxy(base, { get: function (t, k) { if (k in t) return t[k]; return function () { var a = [].slice.call(arguments); call(k, a).then(function (r) { ok(r); }, function (e) { ng(e); }); }; } });
+    return p;
+  }
+  window.google = { script: { get run() { return runner(); } } };
+
+  function run(html) {
+    html = html.replace(/<head>/i, '<head><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#F5F6F6"><link rel="icon" href="icon-192.png">');
+    document.open(); document.write(html); document.close();
+  }
+  function banner() {
+    var b = document.createElement('button');
+    b.textContent = '新しいバージョンがあります。タップで更新';
+    b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));z-index:99;border:0;border-radius:8px;padding:10px 16px;background:#34383D;color:#fff;font:14px system-ui';
+    b.onclick = function () { location.reload(); };
+    document.body.appendChild(b);
+  }
+  call('api_app', [c ? c.v : '']).then(function (txt) {
+    if (!txt) { if (!c) boot.textContent = 'アプリ本体が見つかりません'; return; }
+    var r = JSON.parse(txt);
+    if (r.html) { try { localStorage.setItem(AK, JSON.stringify(r)); } catch (e) { } if (!c) run(r.html); else banner(); }
+  }, function (e) {
+    if (!c) boot.textContent = String(e && e.message) === 'key' ? '接続リンクが古いようです。新しい接続リンクを開いてください。' : '読み込めませんでした。電波のある場所で開き直してください。';
+  });
+  if (c && c.html) run(c.html);
+})();
+</script>
+</body></html>
